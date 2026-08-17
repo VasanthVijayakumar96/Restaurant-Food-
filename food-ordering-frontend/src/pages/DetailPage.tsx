@@ -7,7 +7,8 @@ import { Card, CardFooter } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useState, useEffect } from "react";
 
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import { MenuItem as MenuItemType } from "../types";
 import CheckoutButton from "@/components/CheckoutButton";
 import { UserFormData } from "@/forms/user-profile-form/UserProfileForm";
@@ -20,29 +21,45 @@ export type CartItem = {
   quantity: number;
 };
 
+const getStoredCartItems = (id: string | undefined): CartItem[] => {
+  if (!id) return [];
+  const storedCartItems = sessionStorage.getItem(`cartItems-${id}`);
+  if (!storedCartItems) return [];
+  try {
+    return JSON.parse(storedCartItems);
+  } catch {
+    sessionStorage.removeItem(`cartItems-${id}`);
+    return [];
+  }
+};
+
 const DetailPage = () => {
   const { restaurantId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { restaurant, isLoading } = useGetRestaurant(restaurantId);
   const { createCheckoutSession, isLoading: isCheckoutLoading } =
     useCreateCheckoutSession();
 
-  // Helper to clear cart for this restaurant
-  function clearCart(restaurantId: string | undefined) {
-    if (!restaurantId) return;
-    sessionStorage.removeItem(`cartItems-${restaurantId}`);
+  function clearCart(id: string | undefined) {
+    if (!id) return;
+    sessionStorage.removeItem(`cartItems-${id}`);
   }
-  // Clear cart when leaving DetailPage (unmount)
+
+  const [cartItems, setCartItems] = useState<CartItem[]>(() =>
+    getStoredCartItems(restaurantId)
+  );
+
   useEffect(() => {
-    return () => {
-      clearCart(restaurantId);
-      setCartItems([]);
-    };
+    setCartItems(getStoredCartItems(restaurantId));
   }, [restaurantId]);
 
-  const [cartItems, setCartItems] = useState<CartItem[]>(() => {
-    const storedCartItems = sessionStorage.getItem(`cartItems-${restaurantId}`);
-    return storedCartItems ? JSON.parse(storedCartItems) : [];
-  });
+  useEffect(() => {
+    if (searchParams.get("cancelled") !== "true") return;
+    toast.info("Payment was cancelled. Your cart items are still saved.");
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("cancelled");
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const addToCart = (menuItem: MenuItemType) => {
     setCartItems((prevCartItems) => {
@@ -130,6 +147,8 @@ const DetailPage = () => {
     };
 
     const data = await createCheckoutSession(checkoutData);
+    clearCart(restaurant._id);
+    setCartItems([]);
     window.location.href = data.url;
   };
 
